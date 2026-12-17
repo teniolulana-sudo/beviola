@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Payslip</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a payslip read top to bottom (pay, deductions, known costs in pounds, the rest split by one rule), ending in a payday checklist. A sticky strip shows take-home and what's left. */
+:root{
+  --bg:#f3f1ea; --card:#fffdf7; --ink:#1c2230; --muted:#5f6675; --line:#e2ddd0;
+  --accent:#4b3bbd; --accent-soft:#ebe8fb;
+  --need:#d9731f; --want:#c23b6b; --save:#1f8a70;
+  --warn-bg:#fff2d6; --warn-ink:#7a4f00; --ok-bg:#e1f4ec; --ok-ink:#155c47; --bad-bg:#fde4e4; --bad-ink:#9b1c1c;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14161d; --card:#1d2029; --ink:#eceaf3; --muted:#a3a7b5; --line:#2e3240;
+    --accent:#a99cff; --accent-soft:#2a2650; --need:#f0954a; --want:#ec6b97; --save:#4cc6a2;
+    --warn-bg:#3a2e12; --warn-ink:#f4c870; --ok-bg:#163428; --ok-ink:#7fdcbc; --bad-bg:#3d1717; --bad-ink:#ff9a9a;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14161d; --card:#1d2029; --ink:#eceaf3; --muted:#a3a7b5; --line:#2e3240;
+  --accent:#a99cff; --accent-soft:#2a2650; --need:#f0954a; --want:#ec6b97; --save:#4cc6a2;
+  --warn-bg:#3a2e12; --warn-ink:#f4c870; --ok-bg:#163428; --ok-ink:#7fdcbc; --bad-bg:#3d1717; --bad-ink:#ff9a9a;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5}
+main{max-width:680px;margin:0 auto;padding:20px 16px 96px;display:grid;gap:16px}
+h1,h2{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:2rem;font-weight:800;letter-spacing:-.01em}
+h2{font-size:1.15rem;font-weight:600}
+p{margin:0}
+.lede{color:var(--muted);max-width:60ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px}
+.card-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+label{font-weight:500;font-size:.9rem}
+.field{display:grid;gap:5px;min-width:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:460px){.grid2{grid-template-columns:1fr}}
+input[type=number],input[type=text],select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%;min-width:0}
+.money-in{position:relative;min-width:0}
+.money-in span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.money-in input{padding-left:24px}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.hint{font-size:.82rem;color:var(--muted)}
+details.more{border-top:1px dashed var(--line);padding-top:10px}
+details.more summary{cursor:pointer;font-weight:600;color:var(--accent);font-size:.92rem}
+details.more[open] summary{margin-bottom:12px}
+.check{display:flex;align-items:center;gap:8px;font-weight:400}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-wrap:wrap}
+.seg button{font:inherit;font-size:.85rem;border:0;background:transparent;color:var(--ink);padding:7px 11px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+
+.sticky{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.sticky-in{max-width:680px;margin:0 auto;padding:10px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.stat{display:grid;line-height:1.2}
+.stat small{font-size:.75rem;color:var(--muted)}
+.stat b{font-family:var(--mono);font-size:1.05rem}
+.pill{font-size:.82rem;font-weight:600;border-radius:999px;padding:5px 11px}
+.pill.ok{background:var(--ok-bg);color:var(--ok-ink)} .pill.warn{background:var(--warn-bg);color:var(--warn-ink)} .pill.bad{background:var(--bad-bg);color:var(--bad-ink)}
+
+.slip{display:grid;gap:5px;font-size:.95rem}
+.slip .r{display:flex;justify-content:space-between;gap:12px}
+.slip .minus span:last-child{color:var(--muted)}
+.slip .info{font-size:.85rem;color:var(--muted)}
+.slip .total{border-top:2px dashed var(--line);padding-top:8px;margin-top:4px;align-items:baseline}
+.slip .total span:first-child{font-weight:600}
+.big{font-family:var(--display);font-weight:800;font-size:1.8rem}
+
+.bar{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--line)}
+.bar i{display:block;height:100%}
+.legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:460px){.legend{grid-template-columns:1fr}}
+.leg{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;gap:2px}
+.leg .top{display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:600}
+.leg .val{font-family:var(--mono);font-size:1rem}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+.explain{font-size:.88rem;background:var(--accent-soft);border-radius:10px;padding:10px 12px;display:grid;gap:4px}
+.ambition{display:grid;gap:8px;border:1px solid var(--line);border-radius:12px;padding:12px}
+.ambition .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+.ambition input[type=range]{width:100%;accent-color:var(--save)}
+
+.rows{display:grid;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:grid;gap:4px 10px;padding:8px 10px 8px 12px;border-top:1px solid var(--line);border-left:4px solid var(--c);background:var(--card);
+  grid-template-columns:minmax(0,1fr) 104px 34px;grid-template-areas:"name amt menu" "flag flag flag";align-items:center}
+.row:first-child{border-top:0}
+.row.flex{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 104px 34px;grid-template-areas:"name slider amt menu" "flag flag flag flag"}
+@media (max-width:520px){.row{grid-template-columns:minmax(0,1fr) 34px;grid-template-areas:"name menu" "amt amt" "flag flag"}.row.flex{grid-template-columns:minmax(0,1fr) 34px;grid-template-areas:"name menu" "slider slider" "amt amt" "flag flag"}.r-amt input{width:100%}.sticky-in{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;padding:8px 12px}.sticky-in .pill{display:none}.stat b{font-size:.95rem}}
+.r-name{grid-area:name;min-width:0;display:grid}
+.r-name input{border:1px solid transparent;background:transparent;padding:2px 4px;margin-left:-4px;font-weight:600;border-radius:6px}
+.r-name input:hover{border-color:var(--line)}
+.r-meta{font-size:.76rem;color:var(--muted)}
+.r-amt{grid-area:amt}
+.r-amt input{padding-top:7px;padding-bottom:7px;text-align:right}
+.row.ex .r-amt input,.row.ex .r-name input{color:var(--muted);font-style:italic}
+.r-slider{grid-area:slider;min-width:0}
+.r-slider input{width:100%;accent-color:var(--c)}
+.r-menu{grid-area:menu;justify-self:end}
+.dots{font:inherit;font-weight:700;width:34px;height:34px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);cursor:pointer;line-height:1}
+.dots[aria-expanded="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.r-flag{grid-area:flag;display:grid;gap:6px}
+.r-flag:empty{display:none}
+.menu{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 0 2px}
+.mbtn{font:inherit;font-size:.82rem;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
+.mbtn.danger{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad-ink) 40%,var(--line))}
+.tag{font-size:.7rem;font-weight:600;letter-spacing:.02em;border-radius:999px;padding:1px 7px;margin-left:6px}
+.tag.lock{color:var(--accent);background:var(--accent-soft)}
+.tag.ex{color:var(--warn-ink);background:var(--warn-bg)}
+.chip{font-size:.84rem;border-radius:9px;padding:8px 10px;background:var(--warn-bg);color:var(--warn-ink)}
+.chip.ok{background:var(--ok-bg);color:var(--ok-ink)} .chip.bad{background:var(--bad-bg);color:var(--bad-ink)} .chip.info{background:var(--accent-soft);color:var(--ink)}
+.chip .go{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+.chip .go button{font:inherit;font-size:.8rem;font-weight:600;border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:3px 10px;cursor:pointer}
+
+.add{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+@media (max-width:460px){.add{grid-template-columns:1fr 1fr}.add .btn{grid-column:1/-1}}
+.quick{display:flex;flex-wrap:wrap;gap:6px}
+.quick button{font:inherit;font-size:.8rem;border:1px dashed var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:4px 10px;cursor:pointer}
+.btn{font:inherit;font-weight:600;border-radius:10px;padding:9px 14px;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--card)}
+.btn.ghost{background:transparent;color:var(--accent)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+.checklist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.checklist li{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.checklist input{margin-top:4px;accent-color:var(--save);width:18px;height:18px;flex:none}
+.checklist .amt{font-family:var(--mono);font-weight:600}
+.checklist li.done{opacity:.6}
+
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;display:flex;gap:14px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:10;max-width:calc(100% - 32px);font-size:.92rem}
+.toast[hidden]{display:none}
+.toast button{font:inherit;font-weight:700;background:transparent;border:0;color:var(--accent-soft);cursor:pointer;text-decoration:underline}
+.toast button[hidden]{display:none}
+.foot{font-size:.8rem;color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .2s ease}}
+</style>
+</head>
+<body>
+
+<div class="sticky" aria-live="polite">
+  <div class="sticky-in">
+    <div class="stat"><small>Take-home a month</small><b id="sTake">£0</b></div>
+    <div class="stat"><small>Known costs</small><b id="sFixed">£0</b></div>
+    <div class="stat"><small>Left to assign</small><b id="sLeft">£0</b></div>
+    <span class="pill ok" id="sPill"></span>
+  </div>
+</div>
+
+<main>
+  <header style="display:grid;gap:6px">
+    <h1>Project Payslip</h1>
+    <span class="hint">Test build v0.5</span>
+    <p class="lede">For your first proper job. Put in your salary, swap the example costs for your own, and get a monthly plan with a payday checklist.</p>
+  </header>
+
+  <!-- 1. PAY -->
+  <section class="card" aria-labelledby="h-pay">
+    <h2 id="h-pay">1. Your pay</h2>
+    <div class="grid2">
+      <div class="field">
+        <label for="gross">Yearly salary before tax</label>
+        <div class="money-in"><span>£</span><input id="gross" type="number" inputmode="decimal" min="0" step="500" value="30000"></div>
+      </div>
+      <div class="field">
+        <label for="loan">Student loan</label>
+        <select id="loan">
+          <option value="none">No undergrad loan</option>
+          <option value="p1">Plan 1</option>
+          <option value="p2" selected>Plan 2 (England/Wales, 2012–2023)</option>
+          <option value="p4">Plan 4 (Scotland)</option>
+          <option value="p5">Plan 5 (England, started 2023+)</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="field">
+        <label for="penPct">You pay into your pension</label>
+        <div style="display:flex;align-items:center;gap:8px"><input id="penPct" type="number" min="0" max="60" step="0.5" value="5"><span>%</span></div>
+      </div>
+      <div class="field">
+        <label for="empPct">Your employer pays in</label>
+        <div style="display:flex;align-items:center;gap:8px"><input id="empPct" type="number" min="0" max="60" step="0.5" value="3"><span>%</span></div>
+      </div>
+    </div>
+
+    <details class="more">
+      <summary>More pay options</summary>
+      <div style="display:grid;gap:12px">
+        <div class="grid2">
+          <div class="field">
+            <label for="penType">How your pension is taken</label>
+            <select id="penType">
+              <option value="ras" selected>Relief at source (after tax, provider adds tax relief)</option>
+              <option value="net">Net pay (before tax)</option>
+              <option value="sacrifice">Salary sacrifice</option>
+            </select>
+            <span class="hint">Check your payslip or ask HR. Not sure? Leave it as it is.</span>
+          </div>
+          <div class="field">
+            <label for="penBasis">Pension is worked out on</label>
+            <select id="penBasis">
+              <option value="qe" selected>Pay between £6,240 and £50,270</option>
+              <option value="full">My full salary</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="region">Where you live</label>
+            <select id="region">
+              <option value="ruk" selected>England, Wales or Northern Ireland</option>
+              <option value="scot">Scotland</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="code">Tax code</label>
+            <input id="code" type="text" value="1257L" autocomplete="off" spellcheck="false">
+            <span class="hint" id="codeHint">On your payslip. Most people have 1257L.</span>
+          </div>
+        </div>
+        <label class="check"><input id="pg" type="checkbox"> I also have a Postgraduate (Master's or PhD) loan</label>
+        <div class="grid2">
+          <div class="field">
+            <label for="sac">Salary sacrifice schemes (monthly)</label>
+            <div class="money-in"><span>£</span><input id="sac" type="number" min="0" step="5" value="0"></div>
+            <span class="hint">Cycle-to-work or electric car schemes. These come off before tax and National Insurance.</span>
+          </div>
+          <div class="field">
+            <label for="other">Other payslip deductions (monthly)</label>
+            <div class="money-in"><span>£</span><input id="other" type="number" min="0" step="5" value="0"></div>
+            <span class="hint">Taken after tax, e.g. a season ticket loan repayment. Subscriptions like Spotify go in step 3.</span>
+          </div>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- 2. PAYSLIP -->
+  <section class="card" aria-labelledby="h-slip">
+    <h2 id="h-slip">2. Your monthly payslip</h2>
+    <div class="slip" id="slip"></div>
+  </section>
+
+  <!-- 3. FIXED -->
+  <section class="card" aria-labelledby="h-fixed">
+    <div class="card-head">
+      <h2 id="h-fixed">3. Costs you already know</h2>
+      <span class="hint num" id="fixedTotal"></span>
+    </div>
+    <p class="hint">Type these in pounds. They never move on their own. The grey amounts are only examples, so swap in yours.</p>
+    <div class="rows" id="fixedRows"></div>
+    <div class="quick" id="fixedQuick" aria-label="Quick add a known cost"></div>
+    <div class="add">
+      <input id="fxName" type="text" placeholder="Add a cost, e.g. Phone contract" aria-label="New cost name">
+      <select id="fxType" aria-label="New cost type"><option value="need">Need</option><option value="want">Want</option><option value="save">Saving</option></select>
+      <button class="btn" id="fxAdd" type="button">Add cost</button>
+    </div>
+    <div class="actions"><button class="btn ghost" id="blankBtn" type="button">Clear the examples</button></div>
+  </section>
+
+  <!-- 4. SPLIT -->
+  <section class="card" aria-labelledby="h-split">
+    <div class="card-head">
+      <h2 id="h-split">4. Splitting what's left</h2>
+      <span class="hint num" id="leftTotal"></span>
+    </div>
+
+    <div class="ambition">
+      <div class="top">
+        <label for="saveRange">How hard should we push savings?</label>
+        <span class="seg" role="group" aria-label="Savings presets" id="presets">
+          <button type="button" data-pct="10">Relaxed</button>
+          <button type="button" data-pct="15">Balanced</button>
+          <button type="button" data-pct="20">Ambitious</button>
+        </span>
+      </div>
+      <input id="saveRange" type="range" min="0" max="40" step="1" value="15" aria-describedby="saveLabel">
+      <span class="hint" id="saveLabel"></span>
+    </div>
+
+    <div class="bar" id="bar" role="img" aria-label="How your take-home pay is split between needs, wants and savings"></div>
+    <div class="legend" id="legend"></div>
+    <div class="explain" id="explain"></div>
+    <div id="overallFlags" style="display:grid;gap:8px"></div>
+    <p class="hint">Change any pot and the difference moves to or from savings: cutting a want adds to savings, and raising a want comes out of savings first. Putting more into a savings pot takes it from wants. Needs never move on their own. Lock a pot from its ⋯ menu to keep it fixed.</p>
+    <div class="rows" id="potRows"></div>
+    <div class="quick" id="potQuick" aria-label="Quick add a pot"></div>
+    <div class="add">
+      <input id="ptName" type="text" placeholder="Add a pot, e.g. Holiday fund" aria-label="New pot name">
+      <select id="ptType" aria-label="New pot type"><option value="want">Want</option><option value="need">Need</option><option value="save">Saving</option></select>
+      <button class="btn" id="ptAdd" type="button">Add pot</button>
+    </div>
+    <div class="actions"><button class="btn ghost" id="suggestBtn" type="button">Suggest a split again</button></div>
+  </section>
+
+  <!-- 5. CHECKLIST -->
+  <section class="card" aria-labelledby="h-pay-day">
+    <h2 id="h-pay-day">5. Your payday checklist</h2>
+    <p class="hint">Do this each payday. If your bank has pots or spaces, make one for each savings pot. Your numbers are saved in this browser, so you can come back on payday.</p>
+    <ul class="checklist" id="checklist"></ul>
+    <div class="actions"><button class="btn" id="copyBtn" type="button">Copy checklist</button><button class="btn ghost" id="resetBtn" type="button">Start over</button></div>
+  </section>
+
+  <p class="foot">Estimates for the 2026/27 tax year, rounded to whole pounds. Suggested amounts are rules of thumb to start from, not financial advice.</p>
+</main>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button type="button" id="undoBtn">Undo</button></div>
+
+<script>
+/*ENGINE-START*/
+const RUK_BANDS = [[37700,0.20],[125140,0.40],[Infinity,0.45]];
+const SCOT_BANDS = [[3967,0.19],[16956,0.20],[31092,0.21],[62430,0.42],[125140,0.45],[Infinity,0.48]];
+const PA = 12570, NI_PT = 12570, NI_UEL = 50270, QE_LOW = 6240, QE_HIGH = 50270;
+const LOANS = {p1:26900, p2:29385, p4:33795, p5:25000}, PG_THRESHOLD = 21000;
+const LISA_MONTH = 333;
+
+function parseCode(raw, region){
+  let c = String(raw||"").toUpperCase().replace(/\s+/g,"").replace(/(W1|M1|X)$/,"");
+  let scot = region === "scot";
+  if (c.startsWith("S")) { scot = true; c = c.slice(1); } else if (c.startsWith("C")) c = c.slice(1);
+  if (c === "") c = "1257L";
+  if (c === "NT") return {valid:true, scot, flat:0};
+  const flats = scot ? {BR:0.20,D0:0.21,D1:0.42,D2:0.45,D3:0.48} : {BR:0.20,D0:0.40,D1:0.45};
+  if (c in flats) return {valid:true, scot, flat:flats[c]};
+  let m = c.match(/^K(\d{1,5})$/);
+  if (m) return {valid:true, scot, allowance:-Number(m[1])*10};
+  m = c.match(/^(\d{1,5})[LMNT]$/);
+  if (m) return {valid:true, scot, allowance:Number(m[1])*10};
+  return {valid:false, scot, allowance:PA};
+}
+function bandTax(ti, bands){ let t=0, prev=0; for (const [lim,r] of bands){ if (ti>prev) t += (Math.min(ti,lim)-prev)*r; prev=lim; } return t; }
+
+/* Monthly payslip in whole pounds. Every line is rounded, and take-home is pay minus the rounded lines, so the slip always adds up. */
+function calcPay(i){
+  const gross = Math.max(0, +i.gross || 0);
+  const sac = Math.max(0, +i.sac || 0) * 12;
+  const base = i.penBasis === "qe" ? Math.max(0, Math.min(gross, QE_HIGH) - QE_LOW) : gross;
+  const contrib = base * Math.max(0, +i.penPct || 0) / 100;      // your contribution, before any tax relief
+  const employer = base * Math.max(0, +i.empPct || 0) / 100;
+  const type = i.penType || "ras";
+  const niPay = gross - sac - (type === "sacrifice" ? contrib : 0);
+  const taxable = gross - sac - (type === "ras" ? 0 : contrib);
+  const code = parseCode(i.code, i.region);
+  let tax;
+  if (code.flat != null) tax = Math.max(0, taxable) * code.flat;
+  else {
+    let allow = code.allowance;
+    if (allow > 0 && taxable > 100000) allow = Math.max(0, allow - (taxable - 100000)/2);
+    tax = bandTax(Math.max(0, taxable - allow), code.scot ? SCOT_BANDS : RUK_BANDS);
+  }
+  const ni = Math.max(0, Math.min(niPay, NI_UEL) - NI_PT)*0.08 + Math.max(0, niPay - NI_UEL)*0.02;
+  const sl = i.loan && i.loan !== "none" ? Math.max(0, niPay - LOANS[i.loan])*0.09 : 0;
+  const pg = i.pg ? Math.max(0, niPay - PG_THRESHOLD)*0.06 : 0;
+  const youPay = type === "ras" ? contrib*0.8 : contrib;          // what leaves your pay packet
+  const R = x => Math.round(x/12);
+  const m = {gross:R(gross), sac:R(sac), tax:R(tax), ni:R(ni), pension:R(youPay), relief: type==="ras" ? R(contrib*0.2) : 0,
+             employer:R(employer), sl:R(sl), pg:R(pg), other:Math.round(Math.max(0,+i.other||0)), type, codeValid:code.valid, scot:code.scot};
+  m.net = Math.max(0, m.gross - m.sac - m.tax - m.ni - m.pension - m.sl - m.pg - m.other);
+  return m;
+}
+
+function allocate(total, weights){
+  const n = weights.length; if (!n) return [];
+  total = Math.max(0, Math.round(total));
+  let w = weights.map(x => Math.max(0, x)); let sum = w.reduce((s,x)=>s+x,0);
+  if (sum <= 0) { w = w.map(() => 1); sum = n; }
+  const raw = w.map(x => total*x/sum), out = raw.map(Math.floor);
+  let rest = total - out.reduce((s,x)=>s+x,0);
+  raw.map((x,k)=>[x-Math.floor(x),k]).sort((a,b)=>b[0]-a[0]).forEach(([,k]) => { if (rest>0){ out[k]++; rest--; } });
+  return out;
+}
+function role(p){
+  const n = (p.name||"").toLowerCase();
+  if (/\blisa\b|lifetime isa/.test(n)) return "lisa";
+  if (/rainy|emergency|safety/.test(n)) return "emergency";
+  if (/\brent\b/.test(n)) return "rent";
+  return "";
+}
+
+/* THE one balancing rule, used by every change:
+   - Known costs, need pots and locked pots stay put.
+   - Money left over goes to savings until your savings target is met, then to wants.
+   - So any squeeze comes out of wants first, and savings only when wants run out.
+   targetLeft = savings target in £ still to fill from pots (target minus savings typed as known costs). */
+function settle(pots, L, targetLeft, editedId, editedAmt){
+  const out = pots.map(p => ({...p}));
+  const me = editedId != null ? out.find(p => p.id === editedId) : null;
+  const held = out.filter(p => p !== me && (p.locked || p.type === "need")).reduce((s,p)=>s+p.amt,0);
+  let capped = null;
+  if (me){
+    const max = Math.max(0, L - held);
+    const want = Math.max(0, Math.round(editedAmt));
+    if (want > max) capped = max;
+    me.amt = Math.min(want, max);
+  }
+  const avail = L - held - (me ? me.amt : 0);
+  const freeSave = out.filter(p => p !== me && !p.locked && p.type === "save");
+  const freeWant = out.filter(p => p !== me && !p.locked && p.type === "want");
+  let s, w;
+  if (me && me.type === "want") {
+    // You set a want: other wants keep their amounts and savings take the difference.
+    // If savings run out, the other wants give way.
+    const keepW = freeWant.reduce((a,p) => a + p.amt, 0);
+    if (avail <= 0) { s = 0; w = 0; }
+    else if (!freeSave.length) { s = 0; w = avail; }
+    else { s = Math.max(0, avail - keepW); w = avail - s; }
+  } else if (me && me.type === "save") {
+    // You set a savings pot: the other savings pots keep their amounts, and wants give way first.
+    const keep = freeSave.reduce((a,p) => a + p.amt, 0);
+    if (avail <= 0) { s = 0; w = 0; }
+    else if (!freeWant.length) { s = avail; w = 0; }
+    else { s = Math.min(avail, keep); w = avail - s; }
+  } else {
+    // Otherwise savings fill up to the target first, and wants take what's left.
+    const haveSave = out.filter(p => p.type === "save" && (p.locked || p === me)).reduce((s,p)=>s+p.amt,0);
+    const needSave = Math.max(0, targetLeft - haveSave);
+    if (avail <= 0) { s = 0; w = 0; }
+    else if (!freeWant.length) { s = freeSave.length ? avail : 0; w = 0; }
+    else if (!freeSave.length) { s = 0; w = avail; }
+    else { s = Math.min(avail, Math.round(needSave)); w = avail - s; }
+  }
+  const spread = (group, total) => {
+    const sum = group.reduce((a,p)=>a+p.amt,0);
+    const amts = allocate(total, group.map(p => sum > 0 ? p.amt : (p.w || 0.2)));
+    group.forEach((p,k) => p.amt = amts[k]);
+  };
+  spread(freeSave, s); spread(freeWant, w);
+  // LISA can't take more than £4,000 a year: pass the extra to other free savings pots
+  freeSave.forEach(p => {
+    if (role(p) === "lisa" && p.amt > LISA_MONTH){
+      const others = freeSave.filter(q => q !== p);
+      if (others.length){ const extra = p.amt - LISA_MONTH; p.amt = LISA_MONTH; const add = allocate(extra, others.map(q => q.amt || 1)); others.forEach((q,k)=> q.amt += add[k]); }
+    }
+  });
+  return {pots:out, capped};
+}
+
+/* Start fresh: groceries at 10% of take-home, wants and savings back to their starting proportions, then the one rule. */
+function suggest(pots, B, L, targetLeft){
+  const out = pots.map(p => ({...p}));
+  out.forEach(p => {
+    if (p.locked) return;
+    if (p.key === "groceries") p.amt = Math.round(B*0.10);
+    else if (p.type !== "need") p.amt = Math.round((p.w || 0.2)*100);
+  });
+  const needPots = out.filter(p => p.type === "need").reduce((s,p)=>s+p.amt,0);
+  if (needPots > L){ const g = out.find(p => p.key === "groceries" && !p.locked); if (g) g.amt = Math.max(0, g.amt - (needPots - L)); }
+  return settle(out, L, targetLeft).pots;
+}
+/*ENGINE-END*/
+
+(function(){
+  const $ = id => document.getElementById(id);
+  const gbp = n => (n < 0 ? "−£" : "£") + Math.abs(Math.round(n)).toLocaleString("en-GB");
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const TYPE = {need:"Need", want:"Want", save:"Saving"}, TYPES = {need:"Needs", want:"Wants", save:"Savings"};
+  let uid = 0;
+  const KEY = "project-payslip-v04";
+
+  const DEFAULT_FIXED = [
+    {name:"Rent", type:"need", amt:850},
+    {name:"Council tax", type:"need", amt:110},
+    {name:"Energy & water", type:"need", amt:70},
+    {name:"Phone & broadband", type:"need", amt:45},
+    {name:"Transport", type:"need", amt:160},
+    {name:"Subscriptions (Spotify, Netflix…)", type:"want", amt:25}
+  ];
+  const DEFAULT_POTS = [
+    {name:"Groceries", type:"need", key:"groceries", w:1},
+    {name:"Rainy-day savings", type:"save", w:0.5},
+    {name:"House deposit", type:"save", w:0.3},
+    {name:"Yearly costs (Christmas, birthdays)", type:"save", w:0.2},
+    {name:"Eating out & social", type:"want", w:0.5},
+    {name:"Shopping & treats", type:"want", w:0.3},
+    {name:"Hobbies & days out", type:"want", w:0.2}
+  ];
+  const FIXED_QUICK = [["Debt repayments","need"],["Giving","want"],["Gym","want"],["Insurance","need"],["Childcare","need"],["Driving lessons","want"]];
+  const POT_QUICK = [["LISA (age 18–39)","save"],["Car fund","save"],["Holiday fund","save"]];
+
+  let fixed = [], pots = [], B = 0, pay = null, openMenu = null, savePct = 15;
+  const sumOf = (arr, t) => arr.filter(x => !t || x.type === t).reduce((s,x)=>s+x.amt,0);
+  const L = () => B - sumOf(fixed);
+  const targetLeft = () => Math.max(0, Math.round(B * savePct/100) - sumOf(fixed,"save"));
+  const run = (id, amt) => { const r = settle(pots, L(), targetLeft(), id, amt); pots = r.pots; return r.capped; };
+
+  function payInputs(){
+    return {gross:$("gross").value, loan:$("loan").value, penPct:$("penPct").value, empPct:$("empPct").value, region:$("region").value,
+      code:$("code").value, penBasis:$("penBasis").value, penType:$("penType").value, pg:$("pg").checked, other:$("other").value, sac:$("sac").value};
+  }
+
+  /* ---------- render ---------- */
+  function renderSlip(){
+    const m = pay;
+    const rows = [["Pay before tax", m.gross, ""]];
+    if (m.sac) rows.push(["Salary sacrifice schemes", m.sac, "minus"]);
+    rows.push(["Income tax", m.tax, "minus"], ["National Insurance", m.ni, "minus"],
+      [m.type === "sacrifice" ? "Pension (salary sacrifice)" : "Your pension", m.pension, "minus"]);
+    if ($("loan").value !== "none") rows.push(["Student loan", m.sl, "minus"]);
+    if ($("pg").checked) rows.push(["Postgraduate loan", m.pg, "minus"]);
+    if (m.other) rows.push(["Other payslip deductions", m.other, "minus"]);
+    let h = rows.map(([l,v,c]) => `<div class="r ${c}"><span>${l}</span><span class="num">${c?"−":""}${gbp(v)}</span></div>`).join("")
+      + `<div class="r total"><span>Take-home each month</span><span class="big num">${gbp(B)}</span></div>`;
+    if (m.relief) h += `<div class="r info"><span>Tax relief your pension provider adds</span><span class="num">+${gbp(m.relief)}</span></div>`;
+    h += `<div class="r info"><span>Your employer adds to your pension</span><span class="num">+${gbp(m.employer)}</span></div>`
+      + `<div class="r info"><span>Total going into your pension each month</span><span class="num">${gbp(m.pension + m.relief + m.employer)}</span></div>`;
+    $("slip").innerHTML = h;
+    $("codeHint").textContent = !m.codeValid ? "We couldn't read that code, so we're using 1257L." :
+      (m.scot && $("region").value !== "scot" ? "S code: using Scottish tax bands." : "On your payslip. Most people have 1257L.");
+  }
+
+  function rowHTML(it, kind){
+    const flex = kind === "pot", open = openMenu === it.id;
+    return `<div class="row ${flex?"flex":""} ${it.example?"ex":""}" style="--c:var(--${it.type})" data-id="${it.id}" data-kind="${kind}">
+      <div class="r-name"><input type="text" id="nm-${it.id}" value="${esc(it.name)}" aria-label="Name"><span class="r-meta" id="meta-${it.id}"></span></div>
+      ${flex ? `<div class="r-slider"><input type="range" min="0" step="1" id="rg-${it.id}" style="accent-color:var(--${it.type})" aria-label="${esc(it.name)} slider"></div>` : ""}
+      <div class="r-amt money-in"><span>£</span><input type="number" min="0" step="1" inputmode="numeric" id="am-${it.id}" aria-label="${esc(it.name)} per month"></div>
+      <div class="r-menu"><button class="dots" type="button" data-act="menu" aria-expanded="${open}" aria-label="More options for ${esc(it.name)}">⋯</button></div>
+      <div class="r-flag" id="fl-${it.id}"></div>
+      ${open ? `<div class="menu">
+        ${flex ? `<button class="mbtn" type="button" data-act="lock">${it.locked ? "Unlock" : "Lock amount"}</button>` : ""}
+        <span class="seg" role="group" aria-label="Type">${["need","want","save"].map(t => `<button type="button" data-act="type" data-type="${t}" aria-pressed="${it.type===t}">${TYPE[t]}</button>`).join("")}</span>
+        <button class="mbtn danger" type="button" data-act="remove">Remove</button></div>` : ""}
+    </div>`;
+  }
+  function renderRows(){
+    $("fixedRows").innerHTML = fixed.map(f => rowHTML(f,"fixed")).join("") || `<div class="row" style="--c:var(--line)"><span class="hint">No known costs yet.</span></div>`;
+    $("potRows").innerHTML = pots.map(p => rowHTML(p,"pot")).join("");
+    $("fixedQuick").innerHTML = FIXED_QUICK.filter(([n]) => !fixed.some(f => f.name === n)).map(([n,t]) => `<button type="button" data-name="${esc(n)}" data-type="${t}">+ ${esc(n)}</button>`).join("");
+    $("potQuick").innerHTML = POT_QUICK.filter(([n]) => !pots.some(p => p.name === n)).map(([n,t]) => `<button type="button" data-name="${esc(n)}" data-type="${t}">+ ${esc(n)}</button>`).join("");
+    refresh();
+  }
+
+  function refresh(){
+    const active = document.activeElement, left = L(), assigned = sumOf(pots), unassigned = left - assigned;
+    const pct = x => B > 0 ? Math.round(x/B*100) : 0;
+    fixed.forEach(f => {
+      const a = $("am-"+f.id); if (a && a !== active) a.value = f.amt;
+      $("meta-"+f.id).innerHTML = `${TYPE[f.type]} · ${pct(f.amt)}% of take-home${f.example ? '<span class="tag ex">Example</span>' : ""}`;
+    });
+    pots.forEach(p => {
+      const a = $("am-"+p.id), r = $("rg-"+p.id);
+      if (a && a !== active) a.value = p.amt;
+      if (r){ r.max = Math.max(1, B, p.amt); if (r !== active) r.value = p.amt; }
+      $("meta-"+p.id).innerHTML = `${TYPE[p.type]} · ${pct(p.amt)}% of take-home${p.locked ? '<span class="tag lock">Locked</span>' : ""}`;
+    });
+
+    // sticky strip
+    const F = B - left, examples = fixed.some(f => f.example);
+    $("sTake").textContent = gbp(B); $("sFixed").textContent = gbp(F); $("sLeft").textContent = gbp(unassigned);
+    const pill = $("sPill");
+    if (left < 0) { pill.className = "pill bad"; pill.textContent = `Known costs are ${gbp(-left)} more than your pay`; }
+    else if (unassigned < 0) { pill.className = "pill bad"; pill.textContent = `Over by ${gbp(-unassigned)}`; }
+    else if (unassigned > 0) { pill.className = "pill warn"; pill.textContent = `${gbp(unassigned)} not in a pot yet`; }
+    else if (examples) { pill.className = "pill warn"; pill.textContent = "Using example costs"; }
+    else { pill.className = "pill ok"; pill.textContent = "All assigned"; }
+    $("fixedTotal").textContent = `Total ${gbp(F)}`;
+    $("leftTotal").textContent = `${gbp(Math.max(0,left))} to split`;
+
+    // ambition
+    const tgt = Math.round(B*savePct/100);
+    $("saveLabel").textContent = `Savings target: ${savePct}% of take-home (${gbp(tgt)} a month). Drag to anywhere between the presets.`;
+    document.querySelectorAll("#presets button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.pct === savePct)));
+    if ($("saveRange") !== active) $("saveRange").value = savePct;
+
+    // overview
+    const all = fixed.concat(pots), by = {need:sumOf(all,"need"), want:sumOf(all,"want"), save:sumOf(all,"save")};
+    const tot = Math.max(1,B);
+    $("bar").innerHTML = ["need","want","save"].map(t => `<i style="width:${(Math.max(0,by[t])/tot*100).toFixed(2)}%;background:var(--${t})"></i>`).join("");
+    $("legend").innerHTML = ["need","want","save"].map(t => `<div class="leg"><span class="top"><span class="dot" style="background:var(--${t})"></span>${TYPES[t]}</span><span class="val">${gbp(by[t])} · ${pct(by[t])}%</span></div>`).join("");
+
+    // explanation, always from the current numbers
+    let ex = `<b>How this split works</b><span>Your known costs and needs come to ${gbp(by.need)} (${pct(by.need)}% of take-home). You picked a savings target of ${savePct}% (${gbp(tgt)}). Changing a want moves its money into or out of savings, so cutting a want builds your savings.</span>`;
+    if (left < 0) ex += `<span>Right now your known costs are more than your pay, so there's nothing to split. Try lowering a cost.</span>`;
+    else if (by.save < tgt - 1) ex += `<span>After needs there's only enough for ${gbp(by.save)} of savings (${pct(by.save)}%), below your target.</span>`;
+    const potWant = sumOf(pots,"want"), fixWant = sumOf(fixed,"want");
+    if (B > 0 && left >= 0) ex += `<span>That leaves ${gbp(potWant)} a month for spending money (${pct(potWant)}%, about ${gbp(potWant/4.33)} a week)${fixWant ? `, on top of ${gbp(fixWant)} of fixed wants like subscriptions` : ""}.${potWant/B < 0.12 && savePct > 10 ? " If that feels too tight to stick to, try a more relaxed savings target." : ""}</span>`;
+    if (fixed.every(f => !f.amt)) ex += `<span><b>Start here:</b> type your rent and bills in step 3, then press "Suggest a split again".</span>`;
+    $("explain").innerHTML = ex;
+
+    const of = [];
+    if (B > 0 && left > 0 && by.save/B < 0.10) of.push(`<div class="chip">You're saving ${pct(by.save)}% of your pay. Under 10% is a warning sign, but any amount builds the habit.</div>`);
+    $("overallFlags").innerHTML = of.join("");
+
+    // row flags by what a row is, not which starter row it was
+    fixed.forEach(f => {
+      let h = "";
+      if (role(f) === "rent" && B > 0 && f.amt/B > 0.30) h += `<div class="chip">Rent is ${pct(f.amt)}% of your take-home, above the 30% rule of thumb. Common in London, it just leaves less room for wants and savings.</div>`;
+      $("fl-"+f.id).innerHTML = h;
+    });
+    const firstEmergency = pots.find(p => role(p) === "emergency" && p.type === "save");
+    pots.forEach(p => {
+      let h = "";
+      if (role(p) === "lisa") h += lisaChip(p);
+      if (p === firstEmergency) h += safetyNet(p, by.need);
+      $("fl-"+p.id).innerHTML = h;
+    });
+    if (!firstEmergency && pots.length) {
+      const anySave = pots.find(p => p.type === "save");
+      if (anySave) $("fl-"+anySave.id).innerHTML += `<div class="chip info">No emergency fund yet. Add a pot called "Emergency fund" or "Rainy-day savings" to get a safety-net goal.</div>`;
+    }
+    renderChecklist(by);
+    save();
+  }
+
+  function lisaChip(p){
+    let s = `<div class="chip info">A LISA is only open to people aged 18–39. It takes up to £4,000 a year (about £333 a month) with a 25% government bonus, for a first home up to £450,000 or for age 60+. Taking money out for anything else costs a penalty.`;
+    if (p.amt > LISA_MONTH + 1) s += ` <b>You've put in ${gbp(p.amt)}, ${gbp(p.amt - LISA_MONTH)} over the monthly limit.</b>`;
+    return s + `</div>`;
+  }
+
+  function safetyNet(p, needs){
+    if (needs <= 0) return "";
+    const target = Math.round(needs * 3);
+    const held = pots.filter(q => q !== p && (q.locked || q.type === "need")).reduce((s,q)=>s+q.amt,0);
+    const maxAfford = Math.max(0, L() - held);           // most this pot could take without touching needs or locked pots
+    const fastest = maxAfford > 0 ? Math.ceil(target / maxAfford) : Infinity;
+    const opts = [6,12,18].filter(m => { const need = Math.ceil(target/m); return need <= maxAfford && need > p.amt; });
+    const btns = opts.map(m => `<button type="button" data-act="goal" data-months="${m}">Get there in ${m} months (${gbp(Math.ceil(target/m))}/month)</button>`).join("");
+    const intro = `<b>Safety net goal: ${gbp(target)}</b>, enough to cover 3 months of your needs if your income stopped.`;
+    if (p.amt <= 0) return `<div class="chip bad">${intro} At £0 a month in "${esc(p.name)}" you won't get there.${btns ? `<div class="go">${btns}</div>` : ""}</div>`;
+    const months = Math.ceil(target / p.amt);
+    const cls = months <= 12 ? "ok" : months <= 24 ? "" : "bad";
+    let s = `<div class="chip ${cls}">${intro} Putting ${gbp(p.amt)} a month into "${esc(p.name)}" gets you there in <b>${months} month${months===1?"":"s"}</b>.`;
+    if (months > 12) s += btns ? `<div class="go"><span>Want it sooner? This takes from wants first:</span>${btns}</div>`
+      : (isFinite(fastest) ? ` Even putting every spare pound in, the fastest is ${fastest} months, so a smaller goal (like 1 month of needs) is a good first step.` : "");
+    return s + `</div>`;
+  }
+
+  function renderChecklist(by){
+    const items = [];
+    const billsNeeds = sumOf(fixed,"need") + sumOf(pots,"need");
+    const fixedWants = sumOf(fixed,"want");
+    items.push(`Leave <span class="amt">${gbp(billsNeeds + fixedWants)}</span> in your current account for rent, bills, groceries and subscriptions.`);
+    fixed.filter(f => f.type === "save" && f.amt > 0).concat(pots.filter(p => p.type === "save" && p.amt > 0))
+      .forEach(p => items.push(`Move <span class="amt">${gbp(p.amt)}</span> to <b>${esc(p.name)}</b>.`));
+    const fun = sumOf(pots,"want");
+    if (fun > 0) items.push(`Your spending money for the month is <span class="amt">${gbp(fun)}</span>, about <span class="amt">${gbp(fun/4.33)}</span> a week.`);
+    const prev = new Set([...document.querySelectorAll("#checklist input:checked")].map(x => x.dataset.i));
+    $("checklist").innerHTML = items.map((t,i) => `<li class="${prev.has(String(i))?"done":""}"><input type="checkbox" data-i="${i}" id="ck-${i}" ${prev.has(String(i))?"checked":""}><label for="ck-${i}" style="font-weight:400">${t}</label></li>`).join("");
+  }
+
+  /* ---------- this device's saved numbers ---------- */
+  function save(){
+    try { localStorage.setItem(KEY, JSON.stringify({inputs: payInputs(), fixed, pots, savePct, uid})); } catch(e) {}
+  }
+  function load(){
+    try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch(e) { return null; }
+  }
+  function renderRowsKeep(id){
+    renderRows();
+    const d = document.querySelector(`[data-id="${id}"] .dots`);
+    if (d) d.focus({preventScroll:true});
+  }
+  // which other pots moved, so a change never happens silently
+  function changesText(before, skipId){
+    return pots.filter(p => p.id !== skipId && before.get(p.id) !== p.amt)
+      .map(p => `${p.name} ${p.amt > before.get(p.id) ? "+" : "−"}${gbp(Math.abs(p.amt - before.get(p.id)))}`).join(", ");
+  }
+
+  /* ---------- state changes ---------- */
+  let undoSnap = null, toastTimer = null;
+  const snapshot = () => JSON.stringify({fixed, pots, savePct});
+  function toast(msg, undo){
+    $("toastMsg").textContent = msg; $("undoBtn").hidden = !undo; $("toast").hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; undoSnap = null; }, 7000);
+  }
+  $("undoBtn").addEventListener("click", () => {
+    if (!undoSnap) return; const s = JSON.parse(undoSnap); fixed = s.fixed; pots = s.pots; savePct = s.savePct;
+    undoSnap = null; $("toast").hidden = true; renderRows();
+  });
+
+  function onPayChange(){ pay = calcPay(payInputs()); B = pay.net; run(); renderSlip(); refresh(); }
+  ["gross","loan","penPct","empPct","region","code","penBasis","penType","pg","other","sac"].forEach(id => $(id).addEventListener("input", onPayChange));
+
+  function setSave(p){ savePct = Math.max(0, Math.min(40, Math.round(p))); run(); refresh(); }
+  $("saveRange").addEventListener("input", e => setSave(+e.target.value));
+  $("presets").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSave(+b.dataset.pct); });
+
+  const findItem = id => fixed.find(x => x.id === id) || pots.find(x => x.id === id);
+
+  document.addEventListener("input", e => {
+    const el = e.target; if (!el.id) return;
+    if (el.id.startsWith("nm-")) { const it = findItem(+el.id.slice(3)); if (it) { it.name = el.value; it.example = false; } }
+    if (el.id.startsWith("rg-")) { run(+el.id.slice(3), +el.value); refresh(); }
+  });
+  document.addEventListener("focusout", e => { if (e.target.id && e.target.id.startsWith("nm-")) refresh(); });
+
+  function commitAmount(el){
+    const id = +el.id.slice(3), v = Math.max(0, Math.round(parseFloat(el.value) || 0));
+    const f = fixed.find(x => x.id === id);
+    if (f) { f.amt = v; f.example = false; run(); refresh(); return; }
+    const p = pots.find(x => x.id === id);
+    const before = new Map(pots.map(q => [q.id, q.amt]));
+    const capped = run(id, v);
+    refresh();
+    if (capped != null) toast(`Only ${gbp(capped)} is free after your known costs, needs and locked pots, so "${p.name}" is set to ${gbp(capped)}.`);
+    else { const c = changesText(before, id); if (c) toast(`Other pots adjusted: ${c}.`); }
+  }
+  document.addEventListener("change", e => { if (e.target.id && e.target.id.startsWith("am-")) commitAmount(e.target); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.target.id && e.target.id.startsWith("am-")) { e.preventDefault(); commitAmount(e.target); e.target.select(); }
+  });
+
+  function rowClick(e){
+    const btn = e.target.closest("button[data-act]"); if (!btn) return;
+    const row = btn.closest(".row"), id = +row.dataset.id, kind = row.dataset.kind, act = btn.dataset.act;
+    if (act === "menu") { openMenu = openMenu === id ? null : id; renderRowsKeep(id); return; }
+    const it = (kind === "fixed" ? fixed : pots).find(x => x.id === id);
+    if (act === "lock") { it.locked = !it.locked; renderRowsKeep(id); }
+    if (act === "type") { it.type = btn.dataset.type; run(); renderRowsKeep(id); }
+    if (act === "remove") {
+      undoSnap = snapshot();
+      if (kind === "fixed") fixed = fixed.filter(x => x.id !== id); else pots = pots.filter(x => x.id !== id);
+      openMenu = null; run(); renderRows(); toast(`Removed "${it.name}".`, true);
+    }
+    if (act === "goal") {
+      const needs = sumOf(fixed,"need") + sumOf(pots,"need");
+      const amt = Math.ceil(needs*3 / +btn.dataset.months);
+      undoSnap = snapshot();
+      const before = new Map(pots.map(p => [p.id, p.amt]));
+      run(id, amt);
+      const c = changesText(before, id);
+      renderRows(); toast(c ? `Other pots adjusted: ${c}.` : "Updated your safety-net savings.", true);
+    }
+  }
+  $("fixedRows").addEventListener("click", rowClick);
+  $("potRows").addEventListener("click", rowClick);
+
+  function addFixed(name, type){ fixed.push({name, type, amt:0, id:++uid}); renderRows(); const a = $("am-"+uid); if (a) a.focus(); }
+  function addPot(name, type){
+    const p = {name, type, amt:0, id:++uid, locked:false, w:0.2}; pots.push(p);
+    run(p.id, Math.round(Math.max(0, L()) * 0.05)); renderRows();
+  }
+  $("fxAdd").addEventListener("click", () => { const n = $("fxName").value.trim(); if (!n) { $("fxName").focus(); return; } addFixed(n, $("fxType").value); $("fxName").value = ""; });
+  $("ptAdd").addEventListener("click", () => { const n = $("ptName").value.trim(); if (!n) { $("ptName").focus(); return; } addPot(n, $("ptType").value); $("ptName").value = ""; });
+  $("fxName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("fxAdd").click(); } });
+  $("ptName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("ptAdd").click(); } });
+  $("fixedQuick").addEventListener("click", e => { const b = e.target.closest("button"); if (b) addFixed(b.dataset.name, b.dataset.type); });
+  $("potQuick").addEventListener("click", e => { const b = e.target.closest("button"); if (b) addPot(b.dataset.name, b.dataset.type); });
+
+  $("blankBtn").addEventListener("click", () => {
+    undoSnap = snapshot();
+    fixed.forEach(f => { if (f.example) { f.amt = 0; f.example = false; } });
+    pots.forEach(p => { if (!p.locked) p.amt = 0; });
+    renderRows();
+    toast("Examples cleared. Start with your rent and bills, then press Suggest a split again.", true);
+  });
+  $("suggestBtn").addEventListener("click", () => {
+    undoSnap = snapshot(); pots = suggest(pots, B, L(), targetLeft()); renderRows();
+    toast(pots.some(p => p.locked) ? "Suggested a fresh split. Locked pots stayed put." : "Suggested a fresh split.", true);
+  });
+
+  $("checklist").addEventListener("change", e => { const li = e.target.closest("li"); if (li) li.classList.toggle("done", e.target.checked); });
+  $("copyBtn").addEventListener("click", async () => {
+    const lines = [`Payday checklist (take-home ${gbp(B)})`].concat([...document.querySelectorAll("#checklist label")].map((l,i) => `${i+1}. ${l.textContent}`));
+    try { await navigator.clipboard.writeText(lines.join("\n")); $("copyBtn").textContent = "Copied!"; } catch(err) { $("copyBtn").textContent = "Couldn't copy"; }
+    setTimeout(() => $("copyBtn").textContent = "Copy checklist", 1800);
+  });
+
+  $("resetBtn").addEventListener("click", () => {
+    if (confirm("Start over? This clears the numbers saved on this device.")) { try { localStorage.removeItem(KEY); } catch(e) {} location.reload(); }
+  });
+
+  // start: restore this device's saved numbers if there are any, otherwise show the examples
+  const saved = load();
+  if (saved && saved.fixed && saved.pots){
+    Object.entries(saved.inputs || {}).forEach(([k,v]) => { const el = $(k); if (!el) return; if (el.type === "checkbox") el.checked = !!v; else el.value = v; });
+    fixed = saved.fixed; pots = saved.pots; savePct = saved.savePct || 15; uid = saved.uid || 0;
+    pay = calcPay(payInputs()); B = pay.net;
+    renderSlip(); renderRows();
+  } else {
+    fixed = DEFAULT_FIXED.map(f => ({...f, id:++uid, example:true}));
+    pots = DEFAULT_POTS.map(p => ({...p, id:++uid, amt:0, locked:false}));
+    pay = calcPay(payInputs()); B = pay.net;
+    pots = suggest(pots, B, L(), targetLeft());
+    renderSlip(); renderRows();
+  }
+})();
+</script>
+</body>
+</html>
